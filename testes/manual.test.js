@@ -12,7 +12,7 @@ const tiposUsados = curso => {
 };
 
 test('curso de Docker é válido, tem 2 módulos, 4 aulas e todos os blocos', () => {
-  const { curso, erros } = importarCurso(ler('../exemplos/docker.md'));
+  const { curso, erros } = importarCurso(ler('../web/exemplo.md'));
   assert.deepEqual(erros, []);
   assert.deepEqual(curso.modulos.map(m => m.aulas.length), [2, 2]);
   assert.deepEqual(tiposUsados(curso), TIPOS);

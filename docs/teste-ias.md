@@ -17,10 +17,10 @@ Repita com cada IA, sempre em uma **conversa nova**.
    - Se ela criou um arquivo, baixe e renomeie.
    - Se respondeu em um bloco de código, use o botão de copiar do bloco, cole no Bloco de Notas e salve. No campo "Tipo", escolha "Todos os arquivos".
    - Não corrija nada à mão: os erros também são resultado.
-4. Abra o `menu.bat` com dois cliques e escolha a opção 1.
+4. Abra o `HubDeEstudos.exe`, entre em **Importar aulas** e escolha o arquivo.
    - **"Tudo certo!":** terminou.
-   - **Tem problemas:** cole o conteúdo do `-correcao.txt` na mesma conversa e salve a nova resposta como `chatgpt-2.md`.
-   - **Foi cortado:** peça a continuação e salve a resposta como `chatgpt-parte2.md`.
+   - **Tem problemas:** use **Copiar pedido de correção**, cole na mesma conversa e salve a nova resposta como `chatgpt-2.md`.
+   - **Foi cortado:** peça a continuação e cole a resposta no campo que aparece.
 5. Leia uma aula inteira e dê sua opinião: ensinou bem? Foi curto ou longo demais?
 
 O pedido e o manual são iguais nas duas IAs para a comparação ser justa.
