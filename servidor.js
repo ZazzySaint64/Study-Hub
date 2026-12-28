@@ -1,6 +1,7 @@
 // Entrega as telas do hub ao navegador, só dentro deste PC.
 
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, extname, join, sep } from 'node:path';
@@ -9,17 +10,22 @@ import { Falha, abrirDados } from './dados.js';
 
 const RAIZ = dirname(fileURLToPath(import.meta.url));
 const WEB = join(RAIZ, 'web');
-const PORTA = 4747;
+const PORTA = Number(process.env.HUB_PORTA) || 4747;
 const LIMITE_CORPO = 12 * 1024 * 1024; // um curso de 5 MB cresce ao virar JSON
 const TIPOS = {
   '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.md': 'text/markdown',
   '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
 };
 
+// Muda quando o código do servidor muda. Lida ao ligar, então revela um hub aberto que ficou velho.
+const VERSAO = ['servidor.js', 'dados.js', 'web/formato.js', 'web/blocos.js']
+  .reduce((h, nome) => h.update(readFileSync(join(RAIZ, nome))), createHash('sha256')).digest('hex');
+
 /** aoMudarJanelas recebe quantas janelas do hub estão abertas. */
-export function criarServidor(pasta = RAIZ, aoMudarJanelas = () => {}) {
+export function criarServidor(pasta = RAIZ, aoMudarJanelas = () => {}, aoEncerrar = () => {}) {
   const dados = abrirDados(pasta);
-  const acoes = { '/api/importar': dados.importar, '/api/aula': dados.marcar, '/api/etapa': dados.irParaEtapa, '/api/resposta': dados.responder, '/api/excluir': dados.excluir };
+  const encerrar = () => { setTimeout(aoEncerrar, 100); return {}; }; // dá tempo de responder
+  const acoes = { '/api/encerrar': encerrar, '/api/importar': dados.importar, '/api/aula': dados.marcar, '/api/etapa': dados.irParaEtapa, '/api/resposta': dados.responder, '/api/excluir': dados.excluir };
   let janelas = 0;
 
   return createServer(async (pedido, resposta) => {
@@ -52,7 +58,7 @@ export function criarServidor(pasta = RAIZ, aoMudarJanelas = () => {}) {
         const p = new URLSearchParams(busca);
         return responder(200, dados.abrirAula(p.get('curso'), p.get('numero') ?? ''));
       }
-      if (caminho === '/api/ola') return responder(200, { hub: 'hub-estudos', pasta });
+      if (caminho === '/api/ola') return responder(200, { hub: 'hub-estudos', pasta, versao: VERSAO });
       if (caminho === '/api/janela') {
         // Fica aberto enquanto a janela existir. É assim que o hub sabe quando encerrar.
         resposta.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
@@ -125,7 +131,7 @@ async function iniciar() {
   const servidor = criarServidor(RAIZ, janelas => {
     if (janelas) clearTimeout(encerrar);
     else if (abrir) agendar(8); // tempo para um recarregamento da página
-  });
+  }, () => process.exit(0));
   const pronto = () => {
     const endereco = `http://127.0.0.1:${servidor.address().port}`;
     console.log(`Hub de Estudos em ${endereco}`);
@@ -134,17 +140,25 @@ async function iniciar() {
     agendar(60);
   };
 
-  servidor.once('error', async e => {
+  let tentativas = 0;
+  servidor.on('error', async e => {
     if (e.code !== 'EADDRINUSE') throw e;
     const endereco = `http://127.0.0.1:${PORTA}`;
-    const outro = await fetch(`${endereco}/api/ola`, { signal: AbortSignal.timeout(2000) }).then(r => r.json()).catch(() => null);
-    if (outro?.hub === 'hub-estudos' && outro.pasta === RAIZ) {
+    const pedir = (caminho, opcoes) => fetch(endereco + caminho, { signal: AbortSignal.timeout(2000), ...opcoes })
+      .then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const outro = await pedir('/api/ola');
+    const meu = outro?.hub === 'hub-estudos' && outro.pasta === RAIZ;
+    if (meu && outro.versao === VERSAO) {
       if (abrir) abrirJanela(endereco); // o hub já está aberto: só mostra outra janela
       return;
     }
-    servidor.listen(0, '127.0.0.1', pronto);
+    // Um hub aberto antes de uma atualização dá lugar a este.
+    const saindo = meu && await pedir('/api/encerrar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    if ((saindo || tentativas) && tentativas++ < 20) return setTimeout(() => servidor.listen(PORTA, '127.0.0.1'), 200);
+    servidor.listen(0, '127.0.0.1');
   });
-  servidor.listen(PORTA, '127.0.0.1', pronto);
+  servidor.once('listening', pronto);
+  servidor.listen(PORTA, '127.0.0.1');
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
