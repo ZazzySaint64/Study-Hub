@@ -1,20 +1,19 @@
 // Lê o documento escrito pela IA e o transforma em um curso.
 // Não usa arquivos nem a tela: funciona igual no Node e no navegador.
 
+import { EXERCICIOS, abreCerca, fechaCerca, lerBloco, semAcento } from './blocos.js';
+
 const LIMITE_BYTES = 5 * 1024 * 1024;
 const CAMPOS = ['formato', 'titulo', 'descricao', 'nivel'];
 
 const CAMPO = /^\s*([\p{L}]+)\s*:\s*(.*)$/u;
 const SEPARADOR = /^\s*-{3,}\s*$/;
 const FIM = /^\s*:::\s*fim\s*$/i;
-const CERCA = /^\s*(`{3,}|~{3,})(.*)$/;
+const ABRE_BLOCO = /^\s*:::\s*([\p{L}-]+)\s*(.*?)\s*$/u;
+const FECHA_BLOCO = /^\s*:::\s*$/;
+const TITULO = /^(#{1,2})\s+(.+?)\s*#*\s*$/;
 
-const semAcento = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const nomeDoCampo = linha => semAcento(linha?.match(CAMPO)?.[1] ?? '');
-const fechaCerca = (linha, cerca) => {
-  const m = linha.match(CERCA);
-  return Boolean(m) && m[1][0] === cerca[0] && m[1].length >= cerca.length && !m[2].trim();
-};
 
 /** @returns {{ curso: object|null, erros: object[], cortado: boolean }} */
 export function importarCurso(texto) {
@@ -73,38 +72,77 @@ export function importarCurso(texto) {
         if (fechaCerca(linhas[n], cerca)) cerca = null;
         else if (FIM.test(linhas[n])) fimDentroDeCodigo = true;
       } else if (FIM.test(linhas[n])) return { indice: n, cortado: false };
-      else cerca = linhas[n].match(CERCA)?.[1] ?? null;
+      else cerca = abreCerca(linhas[n]);
     }
     // Há um fim, mas preso em código que nunca fechou: o problema é a cerca, não um corte.
     if (cerca && fimDentroDeCodigo) return { indice: linhas.length, cortado: false };
 
     let fim = linhas.length;
     while (fim > i && !linhas[fim - 1].trim()) fim--;
-    const externa = linhas[inicio - 1]?.match(CERCA)?.[1];
+    const externa = abreCerca(linhas[inicio - 1] ?? '');
     if (externa && fim > i && fechaCerca(linhas[fim - 1], externa)) fim--;
     return { indice: fim, cortado: true };
+  }
+
+  function erroDeCerca(linha) {
+    erro(linha, 'Um trecho de código foi aberto e não foi fechado.', 'Feche o código com ``` em uma linha própria.');
+  }
+
+  // Um bloco aberto termina no próximo título ou bloco, para o erro não atingir o resto do curso.
+  // Um "#" só conta como título se o bloco não tiver fechamento: pode ser comentário de código.
+  function acharFimDoBloco(abertura) {
+    let cerca = null;
+    let linhaCerca = 0;
+    let titulo = 0;
+    let n = abertura + 1;
+    for (; n < ultima.indice; n++) {
+      if (cerca) {
+        if (fechaCerca(linhas[n], cerca)) cerca = null;
+        continue;
+      }
+      if (FECHA_BLOCO.test(linhas[n])) return { fim: n, fechado: true };
+      if (ABRE_BLOCO.test(linhas[n])) break;
+      if (!titulo && TITULO.test(linhas[n])) titulo = n;
+      cerca = abreCerca(linhas[n]);
+      linhaCerca = n + 1;
+    }
+    return { fim: titulo || n, fechado: false, cercaAberta: !titulo && cerca ? linhaCerca : 0 };
   }
 
   function lerCorpo() {
     let modulo = null;
     let linhaModulo = 0;
     let linhaAula = 0;
-    let trecho = [];
+    let blocos = []; // da etapa atual
+    let trecho = []; // linhas de texto ainda não guardadas
     let linhaTrecho = 0;
     let cerca = null;
     let linhaCerca = 0;
     let avisouTextoFora = false;
 
-    const fecharEtapa = () => {
+    const guardarTexto = () => {
       const markdown = trecho.join('\n').trimEnd();
-      if (markdown) aula.etapas.push({ blocos: [{ tipo: 'texto', linha: linhaTrecho, markdown }] });
+      if (markdown) blocos.push({ tipo: 'texto', linha: linhaTrecho, markdown });
       trecho = [];
+    };
+    const fecharEtapa = () => {
+      guardarTexto();
+      if (blocos.length) aula.etapas.push({ blocos });
+      blocos = [];
+    };
+    const guardarBloco = bloco => {
+      guardarTexto();
+      if (bloco.tipo === 'flashcard') aula.flashcards.push(bloco);
+      else if (EXERCICIOS.includes(bloco.tipo)) {
+        fecharEtapa();
+        aula.etapas.push({ blocos: [bloco] });
+      } else blocos.push(bloco);
     };
     const fecharAula = () => {
       if (!aula) return;
       fecharEtapa();
       if (!aula.etapas.length && !ultima.cortado)
-        erro(linhaAula, `A aula "${aula.titulo}" está vazia.`, 'Escreva o conteúdo da aula ou remova o título.');
+        erro(linhaAula, `A aula "${aula.titulo}" está vazia.`, 'Escreva um texto ou exercício na aula, ou remova o título. Só flashcards não bastam.');
       aula = null;
     };
     const fecharModulo = () => {
@@ -118,7 +156,7 @@ export function importarCurso(texto) {
       const numero = i + 1;
 
       if (!cerca) {
-        const titulo = linha.match(/^(#{1,2})\s+(.+?)\s*#*\s*$/);
+        const titulo = linha.match(TITULO);
         if (titulo?.[1] === '#') {
           fecharModulo();
           modulo = { titulo: titulo[2], aulas: [] };
@@ -144,12 +182,34 @@ export function importarCurso(texto) {
           if (aula) fecharEtapa();
           continue;
         }
+        const abertura = aula && linha.match(ABRE_BLOCO);
+        if (abertura) {
+          const { fim, fechado, cercaAberta } = acharFimDoBloco(i);
+          const tipo = semAcento(abertura[1]);
+          if (fechado) {
+            const { bloco, erros: doBloco } = lerBloco(tipo, abertura[2], linhas.slice(i + 1, fim), numero);
+            for (const e of doBloco) erro(e.linha, e.problema, e.correcao);
+            guardarBloco(bloco);
+          } else {
+            // Se foi o corte que deixou o bloco aberto, basta o aviso de corte.
+            if (cercaAberta && !ultima.cortado) erroDeCerca(cercaAberta);
+            else if (!cercaAberta && !(ultima.cortado && fim === ultima.indice))
+              erro(numero, `O bloco "${tipo}" não foi fechado.`, 'Coloque uma linha com ::: depois do conteúdo do bloco.');
+            guardarBloco({ tipo, linha: numero });
+          }
+          i = fechado ? fim : fim - 1;
+          continue;
+        }
+        if (aula && FECHA_BLOCO.test(linha)) {
+          erro(numero, 'Há um ::: solto, sem bloco aberto.', 'Remova a linha ou confira se a abertura do bloco está como "::: tipo".');
+          continue;
+        }
       }
 
       if (cerca) {
         if (fechaCerca(linha, cerca)) cerca = null;
       } else {
-        cerca = linha.match(CERCA)?.[1] ?? null;
+        cerca = abreCerca(linha);
         linhaCerca = numero;
       }
 
@@ -165,8 +225,7 @@ export function importarCurso(texto) {
       }
     }
 
-    if (cerca && !ultima.cortado)
-      erro(linhaCerca, 'Um bloco de código foi aberto e não foi fechado.', 'Feche o código com ``` em uma linha própria.');
+    if (cerca && !ultima.cortado) erroDeCerca(linhaCerca);
     fecharModulo();
     if (ultima.cortado)
       erro(ultima.indice, 'O documento terminou sem a linha "::: fim", então pode ter sido cortado.',
