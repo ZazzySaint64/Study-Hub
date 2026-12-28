@@ -15,6 +15,54 @@ const TITULO = /^(#{1,2})\s+(.+?)\s*#*\s*$/;
 
 const nomeDoCampo = linha => semAcento(linha?.match(CAMPO)?.[1] ?? '');
 
+const separarLinhas = texto => texto.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
+
+const acharInicio = linhas =>
+  linhas.findIndex((l, i) => SEPARADOR.test(l) && CAMPOS.includes(nomeDoCampo(linhas[i + 1])));
+
+const cercaExterna = (linhas, inicio) => abreCerca(linhas[inicio - 1] ?? '');
+
+// Onde o conteúdo acaba, sem contar a cerca que a IA pôs em volta do documento.
+function acharFim(linhas, inicio, externa) {
+  let cerca = null;
+  let fimDentroDeCodigo = false;
+  for (let n = inicio; n < linhas.length; n++) {
+    if (cerca) {
+      if (fechaCerca(linhas[n], cerca)) cerca = null;
+      else if (FIM.test(linhas[n])) fimDentroDeCodigo = true;
+    } else if (FIM.test(linhas[n])) return { indice: n, cortado: false };
+    else cerca = abreCerca(linhas[n]);
+  }
+  // Há um fim, mas preso em código que nunca fechou: o problema é a cerca, não um corte.
+  if (cerca && fimDentroDeCodigo) return { indice: linhas.length, cortado: false };
+
+  let fim = linhas.length;
+  while (fim > inicio && !linhas[fim - 1].trim()) fim--;
+  if (externa && fim > inicio && fechaCerca(linhas[fim - 1], externa)) fim--;
+  return { indice: fim, cortado: true };
+}
+
+// Um bloco aberto termina no próximo título ou bloco, para o erro não atingir o resto do curso.
+// Um "#" só conta como título se o bloco não tiver fechamento: pode ser comentário de código.
+function acharFimDoBloco(linhas, abertura, limite) {
+  let cerca = null;
+  let linhaCerca = 0;
+  let titulo = 0;
+  let n = abertura + 1;
+  for (; n < limite; n++) {
+    if (cerca) {
+      if (fechaCerca(linhas[n], cerca)) cerca = null;
+      continue;
+    }
+    if (FECHA_BLOCO.test(linhas[n])) return { fim: n, fechado: true };
+    if (ABRE_BLOCO.test(linhas[n])) break;
+    if (!titulo && TITULO.test(linhas[n])) titulo = n;
+    cerca = abreCerca(linhas[n]);
+    linhaCerca = n + 1;
+  }
+  return { fim: titulo || n, fechado: false, ateOFim: n === limite, cercaAberta: !titulo && cerca ? linhaCerca : 0 };
+}
+
 /** @returns {{ curso: object|null, erros: object[], cortado: boolean }} */
 export function importarCurso(texto) {
   const erros = [];
@@ -28,8 +76,8 @@ export function importarCurso(texto) {
     return resultado(null);
   }
 
-  const linhas = texto.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
-  const inicio = linhas.findIndex((l, i) => SEPARADOR.test(l) && CAMPOS.includes(nomeDoCampo(linhas[i + 1])));
+  const linhas = separarLinhas(texto);
+  const inicio = acharInicio(linhas);
   if (inicio < 0) {
     erro(1, 'Não encontrei o cabeçalho do curso.',
       'Comece o documento com --- e os campos formato, titulo, descricao e nivel, fechando com outro ---.');
@@ -38,7 +86,7 @@ export function importarCurso(texto) {
 
   const curso = { modulos: [] };
   let i = lerCabecalho();
-  const ultima = ultimaLinha();
+  const ultima = acharFim(linhas, i, cercaExterna(linhas, inicio));
   lerCorpo();
   return resultado(curso, ultima.cortado);
 
@@ -63,50 +111,8 @@ export function importarCurso(texto) {
     return n;
   }
 
-  // Onde o conteúdo acaba, sem contar a cerca que a IA pôs em volta do documento.
-  function ultimaLinha() {
-    let cerca = null;
-    let fimDentroDeCodigo = false;
-    for (let n = i; n < linhas.length; n++) {
-      if (cerca) {
-        if (fechaCerca(linhas[n], cerca)) cerca = null;
-        else if (FIM.test(linhas[n])) fimDentroDeCodigo = true;
-      } else if (FIM.test(linhas[n])) return { indice: n, cortado: false };
-      else cerca = abreCerca(linhas[n]);
-    }
-    // Há um fim, mas preso em código que nunca fechou: o problema é a cerca, não um corte.
-    if (cerca && fimDentroDeCodigo) return { indice: linhas.length, cortado: false };
-
-    let fim = linhas.length;
-    while (fim > i && !linhas[fim - 1].trim()) fim--;
-    const externa = abreCerca(linhas[inicio - 1] ?? '');
-    if (externa && fim > i && fechaCerca(linhas[fim - 1], externa)) fim--;
-    return { indice: fim, cortado: true };
-  }
-
   function erroDeCerca(linha) {
     erro(linha, 'Um trecho de código foi aberto e não foi fechado.', 'Feche o código com ``` em uma linha própria.');
-  }
-
-  // Um bloco aberto termina no próximo título ou bloco, para o erro não atingir o resto do curso.
-  // Um "#" só conta como título se o bloco não tiver fechamento: pode ser comentário de código.
-  function acharFimDoBloco(abertura) {
-    let cerca = null;
-    let linhaCerca = 0;
-    let titulo = 0;
-    let n = abertura + 1;
-    for (; n < ultima.indice; n++) {
-      if (cerca) {
-        if (fechaCerca(linhas[n], cerca)) cerca = null;
-        continue;
-      }
-      if (FECHA_BLOCO.test(linhas[n])) return { fim: n, fechado: true };
-      if (ABRE_BLOCO.test(linhas[n])) break;
-      if (!titulo && TITULO.test(linhas[n])) titulo = n;
-      cerca = abreCerca(linhas[n]);
-      linhaCerca = n + 1;
-    }
-    return { fim: titulo || n, fechado: false, cercaAberta: !titulo && cerca ? linhaCerca : 0 };
   }
 
   function lerCorpo() {
@@ -184,7 +190,7 @@ export function importarCurso(texto) {
         }
         const abertura = aula && linha.match(ABRE_BLOCO);
         if (abertura) {
-          const { fim, fechado, cercaAberta } = acharFimDoBloco(i);
+          const { fim, fechado, cercaAberta } = acharFimDoBloco(linhas, i, ultima.indice);
           const tipo = semAcento(abertura[1]);
           if (fechado) {
             const { bloco, erros: doBloco } = lerBloco(tipo, abertura[2], linhas.slice(i + 1, fim), numero);
@@ -234,4 +240,102 @@ export function importarCurso(texto) {
       erro(ultima.indice + 1, 'O curso não tem nenhum módulo.', 'Comece o conteúdo com "# Título do módulo" e "## Título da aula".');
     erros.sort((a, b) => a.linha - b.linha);
   }
+}
+
+/** Texto pronto para o usuário colar na IA que escreveu o curso. */
+export function pedidoDeCorrecao(erros) {
+  const lista = erros.map((e, i) =>
+    `${i + 1}. Linha ${e.linha}${e.aula ? `, aula "${e.aula}"` : ''}: ${e.problema}\n   Como corrigir: ${e.correcao}`);
+  return `O Hub de Estudos encontrou ${erros.length === 1 ? '1 problema' : `${erros.length} problemas`} no curso que você escreveu:
+
+${lista.join('\n')}
+
+Corrija e me devolva o documento completo, do cabeçalho até a linha "::: fim".
+- Mude só o necessário para resolver os problemas acima.
+- Mantenha o mesmo formato e o restante do conteúdo.
+- Entregue um arquivo .md ou, se não for possível, um único bloco de código cercado por quatro crases.
+- Se você não tiver o documento nesta conversa, me peça para enviá-lo.
+`;
+}
+
+/**
+ * Junta um curso cortado com a continuação escrita pela IA.
+ * Se a continuação recomeça uma aula que já existe, vale a versão nova.
+ */
+export function juntarPartes(inicio, continuacao) {
+  let b = separarLinhas(continuacao);
+  if (acharInicio(b) >= 0) return continuacao; // a IA reescreveu o curso inteiro
+  b = tirarCercaExterna(b);
+
+  let a = separarLinhas(inicio);
+  const cabecalho = acharInicio(a);
+  const comeco = Math.max(cabecalho, 0);
+  a = a.slice(comeco, acharFim(a, comeco, cercaExterna(a, cabecalho)).indice);
+  if (/^#{1,2}\s*$/.test(a.at(-1) ?? '')) a.pop(); // título cortado antes da primeira letra
+
+  const titulosB = acharTitulos(b);
+  if (!titulosB.length) return [...a, ...b].join('\n');
+
+  const titulosA = acharTitulos(a);
+  const modulo = titulosA.findLast(t => t.nivel === 1);
+  const ultimaComTexto = a.findLastIndex(l => l.trim());
+  // Um título na última linha pode ter sido cortado no meio: "## Cont" e "## Containers".
+  const mesmo = (antigo, novo) => {
+    const [x, y] = [antigo.texto.toLowerCase(), novo.texto.toLowerCase()];
+    return antigo.nivel === novo.nivel && (x === y || (antigo.linha === ultimaComTexto && y.startsWith(x)));
+  };
+
+  let primeiro = titulosB[0];
+  let fimDeA = a.length;
+  let repetido = false;
+  if (modulo && mesmo(modulo, primeiro)) {
+    repetido = true;
+    if (modulo.linha === ultimaComTexto) fimDeA = modulo.linha;
+    else primeiro = titulosB[1] ?? { linha: primeiro.linha + 1 };
+  }
+  if (primeiro.nivel === 2) {
+    const aula = titulosA.find(t => t.linha > (modulo?.linha ?? -1) && mesmo(t, primeiro));
+    if (aula) {
+      repetido = true;
+      fimDeA = aula.linha;
+    }
+  }
+
+  // Uma linha só antes do título é conversa ("Continuando:"); mais que isso pode ser conteúdo.
+  const antes = b.slice(0, titulosB[0].linha);
+  const guardar = !repetido && antes.filter(l => l.trim()).length > 1;
+  return [...a.slice(0, fimDeA), ...(guardar ? antes : []), ...b.slice(primeiro.linha)].join('\n');
+}
+
+function acharTitulos(linhas) {
+  const titulos = [];
+  let cerca = null;
+  for (let n = 0; n < linhas.length; n++) {
+    if (cerca) {
+      if (fechaCerca(linhas[n], cerca)) cerca = null;
+      continue;
+    }
+    if (ABRE_BLOCO.test(linhas[n]) && !FIM.test(linhas[n])) {
+      const { fim, fechado, ateOFim } = acharFimDoBloco(linhas, n, linhas.length);
+      if (ateOFim) break; // o corte caiu dentro deste bloco: um "#" aqui é conteúdo dele
+      n = fechado ? fim : fim - 1;
+      continue;
+    }
+    const titulo = linhas[n].match(TITULO);
+    if (titulo) titulos.push({ linha: n, nivel: titulo[1].length, texto: titulo[2] });
+    cerca = abreCerca(linhas[n]);
+  }
+  return titulos;
+}
+
+// Só é cerca externa se vier logo antes do primeiro título e também fechar no final.
+function tirarCercaExterna(linhas) {
+  const titulo = linhas.findIndex(l => TITULO.test(l));
+  let n = titulo - 1;
+  while (n >= 0 && !linhas[n].trim()) n--;
+  const cerca = linhas[n]?.match(/^\s*(`{3,}|~{3,})\s*(?:markdown|md|text|txt)?\s*$/i)?.[1];
+  if (!cerca) return linhas;
+  const { indice, cortado } = acharFim(linhas, n + 1, cerca);
+  if (!linhas.slice(indice).some(l => fechaCerca(l, cerca))) return linhas;
+  return linhas.slice(n + 1, cortado ? indice : indice + 1);
 }
