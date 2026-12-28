@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Painel do Hub de Estudos</title>
+<meta name="claude:search" content="Painel de progresso do Hub de Estudos, um programa local que transforma documentos escritos por IA em cursos. Mostra as cinco fases, a etapa atual, como as peças se conectam e um glossário para iniciantes. Visual de pastas coloridas com bordas pretas. Também: acompanhamento de projeto, roadmap.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700;800&display=swap">
+<style>
+:root{color-scheme:light;--k:#0b0b0b;--paper:#fcf9f4;--y:#ffd01c;--p:#ff4f81;--v:#8467f7;--g:#3fc433;--l:#b5df1b;--s:#ffdf94;--n:#dcd8d0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--k);font:17px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(32px,5vw,64px) max(5vw,18px)}
+.in{max-width:1160px;margin:auto}
+h1,h2,h3,p,ol,dl,dd{margin:0}
+h1,h2,h3{line-height:1.08;letter-spacing:-.025em;font-weight:800;text-wrap:balance}
+h1{font-size:clamp(34px,5.4vw,52px);max-width:17ch}
+h2{font-size:clamp(26px,3.4vw,34px);margin-bottom:28px}
+h3{font-size:20px}
+.box{border:3px solid var(--k);border-radius:11px;background:#fff;box-shadow:1px 1px 0 var(--k),2px 2px 0 var(--k),3px 3px 0 var(--k),4px 4px 0 var(--k),5px 5px 0 var(--k),6px 6px 0 var(--k)}
+.y{background:var(--y)}.v{background:var(--v)}
+.top .in{display:grid;grid-template-columns:1.15fr 1fr;gap:44px;align-items:center}
+.top p{margin-top:18px;max-width:48ch;font-size:18px}
+.now{padding:24px}.now p{margin:10px 0 0;font-size:17px}
+.folders{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:44px 22px;padding-top:20px}
+.f{position:relative;padding:18px 16px;min-height:200px}
+.f::before{content:"";position:absolute;left:8px;top:-22px;width:52%;height:22px;background:var(--c);border:3px solid var(--k);border-bottom:0;border-radius:10px 13px 0 0}
+.f p{margin-top:10px;font-size:16px}
+.st{display:inline-block;margin-bottom:12px;padding:2px 9px;border:2px solid var(--k);border-radius:6px;background:var(--c);font-size:14px;font-weight:700}
+.tasks{list-style:none;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 26px}
+.tasks li{display:grid;grid-template-columns:34px 1fr;gap:14px;padding:16px 18px}
+.tasks svg{width:34px;height:34px;border:3px solid var(--k);border-radius:8px;background:var(--c);fill:none;stroke:var(--k);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.tasks p{margin-top:4px;font-size:16px}
+.flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:34px}
+.flow div{position:relative;padding:16px}
+.flow div:not(:last-child)::after{content:"";position:absolute;right:-27px;top:50%;width:12px;height:12px;margin-top:-6px;border:solid var(--k);border-width:4px 4px 0 0;transform:rotate(45deg)}
+.flow p{margin-top:6px;font-size:16px}
+dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 44px}
+dt{font-weight:800;font-size:19px}dd{max-width:56ch}
+@media(max-width:1000px){.folders{grid-template-columns:repeat(2,minmax(0,1fr))}.f{min-height:0}.flow{grid-template-columns:minmax(0,1fr);gap:40px;max-width:520px}.flow div:not(:last-child)::after{right:auto;left:50%;top:auto;bottom:-24px;margin:0 0 0 -8px;transform:rotate(135deg)}}
+@media(max-width:760px){.top .in,.tasks,dl{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.folders{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="band y top"><div class="in">
+  <div><h1>A IA escreve. O hub ensina.</h1><p>O Hub de Estudos transforma um documento criado por qualquer IA em um curso com aulas, exercícios e revisão, no seu PC.</p></div>
+  <section class="box now"><h3>Agora: teste com IAs reais</h3><p>Falta levar o manual a duas IAs e conferir os cursos que elas escreverem. É a última etapa da fase 1.</p><p>O roteiro está em <strong>docs/teste-ias.md</strong>.</p></section>
+</div></header>
+
+<section class="band"><div class="in"><h2>As cinco fases</h2><div class="folders" id="fases"></div></div></section>
+
+<section class="band v"><div class="in"><h2>Dentro da fase 1</h2><ol class="tasks" id="tarefas"></ol></div></section>
+
+<section class="band"><div class="in"><h2>Como as peças se conectam</h2><div class="flow" id="fluxo"></div></div></section>
+
+<section class="band y"><div class="in"><h2>Glossário</h2><dl id="glossario"></dl></div></section>
+
+<script>
+{
+const estados={feito:['Feito','--g'],agora:['Em andamento','--y'],depois:['Depois','--n']};
+const fases=[
+ ['O contrato','agora','O formato, o conferidor e o manual que a IA segue.'],
+ ['O hub básico','depois','Tela inicial, importação e cursos guardados no PC.'],
+ ['A aula','depois','Uma etapa por vez, com exercícios corrigidos na hora.'],
+ ['A revisão','depois','Refazer erros, flashcards e glossário.'],
+ ['O lançamento','depois','Demonstração online e projeto público no GitHub.']];
+const tarefas=[
+ ['Ler a estrutura','feito','O hub reconhece módulos, aulas e etapas.'],
+ ['Ler os blocos','feito','Quiz, lacuna, flashcard e os outros são lidos e conferidos.'],
+ ['Corrigir e continuar','feito','Monta o pedido de correção e junta um curso cortado.'],
+ ['Manual e exemplo','feito','Instruções para a IA e um curso curto de Docker.'],
+ ['Conferidor','feito','Arraste um curso para o conferir.bat e veja o resultado.'],
+ ['Teste com IAs reais','agora','Passa se duas IAs acertarem com no máximo uma correção.']];
+const fluxo=[
+ ['Manual','Explica à IA como escrever um curso.'],
+ ['IA','Escreve o curso sobre o assunto pedido.'],
+ ['Leitor','Transforma o texto em dados organizados.'],
+ ['Conferidor','Mostra o que está errado e como corrigir.'],
+ ['Hub','Exibe as aulas. Será construído nas fases 2 a 4.']];
+const glossario=[
+ ['Contrato de formato','O combinado sobre como o documento deve ser escrito. Quem escreve e quem lê seguem a mesma regra.'],
+ ['Markdown','Texto comum com marcações simples, como # para título e ** para negrito.'],
+ ['Parser','Um leitor que transforma texto em dados organizados.'],
+ ['Validação','Conferir os dados antes de usar, como um porteiro.'],
+ ['Teste automatizado','Um pequeno programa que verifica se outro continua funcionando.'],
+ ['Servidor local','Um programa que entrega páginas ao navegador dentro do próprio PC.'],
+ ['Git','Guarda o histórico do projeto e permite voltar a versões anteriores.'],
+ ['Commit','Um ponto salvo nesse histórico, com uma descrição do que mudou.']];
+const por=(id,html)=>document.getElementById(id).innerHTML=html;
+const icone=e=>`<svg viewBox="0 0 34 34" role="img" aria-label="${estados[e][0]}">${e==='feito'?'<path d="m9 17 6 6 10-12"/>':'<path d="M13 10l10 7-10 7z"/>'}</svg>`;
+por('fases',fases.map(([t,e,d])=>`<article class="box f" style="--c:var(${estados[e][1]})"><span class="st">${estados[e][0]}</span><h3>${t}</h3><p>${d}</p></article>`).join(''));
+por('tarefas',tarefas.map(([t,e,d])=>`<li class="box" style="--c:var(${estados[e][1]})">${icone(e)}<div><h3>${t}</h3><p>${d}</p></div></li>`).join(''));
+por('fluxo',fluxo.map(([t,d])=>`<div class="box"><h3>${t}</h3><p>${d}</p></div>`).join(''));
+por('glossario',glossario.map(([t,d])=>`<div><dt>${t}</dt><dd>${d}</dd></div>`).join(''));
+}
+</script>
+</body>
+</html>
