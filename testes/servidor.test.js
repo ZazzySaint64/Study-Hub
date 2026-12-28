@@ -101,3 +101,51 @@ test('progresso danificado é guardado à parte, e curso ilegível não derruba 
   const copia = readdirSync(join(pasta, 'dados')).find(n => n.includes('danificado'));
   assert.equal(readFileSync(join(pasta, 'dados', copia), 'utf8'), '{quebrado');
 }));
+
+const abrirPrimeira = async pedir => {
+  await pedir('POST', '/api/importar', { texto: exemplo });
+  const { id } = (await pedir('GET', '/api/estado')).json.cursos[0];
+  const ler = async (n = 0) => (await pedir('GET', `/api/aula?curso=${id}&numero=${n}`)).json;
+  const aula = await ler();
+  return { id, ler, aula, chave: { curso: id, modulo: aula.modulo, aula: aula.titulo } };
+};
+const exerciciosDe = aula => aula.etapas.flatMap(e => e.blocos).filter(b => b.id);
+
+test('abre a aula pelo número e guarda a etapa', () => comHub(async pedir => {
+  const { id, ler, aula, chave } = await abrirPrimeira(pedir);
+  assert.equal(aula.titulo, 'Imagem e container');
+  assert.equal(aula.total, 4);
+  assert.equal(aula.etapa, 0);
+  assert.deepEqual(aula.respostas, {});
+  assert.equal((await pedir('POST', '/api/etapa', { ...chave, etapa: 2 })).status, 200);
+  assert.equal((await ler()).etapa, 2);
+  const [primeira, segunda] = (await pedir('GET', '/api/estado')).json.cursos[0].modulos[0].aulas;
+  assert.ok(primeira.aberta);
+  assert.equal(segunda.aberta, null);
+  for (const etapa of [-1, 99, 1.5, 'x', null]) assert.equal((await pedir('POST', '/api/etapa', { ...chave, etapa })).status, 400);
+  for (const n of [-1, 99, 'x', '']) assert.equal((await pedir('GET', `/api/aula?curso=${id}&numero=${n}`)).status, 404);
+}));
+
+test('primeira resposta errada marca para revisão, mesmo acertando depois', () => comHub(async pedir => {
+  const { ler, aula, chave } = await abrirPrimeira(pedir);
+  const [um, dois] = exerciciosDe(aula);
+  const responder = (exercicio, resposta, resultado) => pedir('POST', '/api/resposta', { ...chave, exercicio, resposta, resultado });
+  await responder(um.id, 0, 'errado');
+  await responder(um.id, 1, 'certo');
+  await responder(dois.id, 1, 'certo');
+  const { respostas } = await ler();
+  assert.deepEqual(respostas[um.id], { resposta: 1, resultado: 'certo', revisar: true });
+  assert.deepEqual(respostas[dois.id], { resposta: 1, resultado: 'certo', revisar: false });
+  assert.equal((await responder('inventado', 1, 'certo')).status, 404);
+  assert.equal((await responder(um.id, 1, 'talvez')).status, 400);
+  assert.equal((await responder(um.id, 'a'.repeat(60000), 'certo')).status, 413);
+}));
+
+test('reimportar mantém respostas de exercícios iguais, e o histórico não enche', () => comHub(async pedir => {
+  const { ler, aula, chave } = await abrirPrimeira(pedir);
+  const [um] = exerciciosDe(aula);
+  await pedir('POST', '/api/resposta', { ...chave, exercicio: um.id, resposta: 1, resultado: 'certo' });
+  await pedir('POST', '/api/importar', { texto: exemplo.replace('nivel:', 'nivel:').replace('---\n\n#', '---\n\n\n\n#'), substituir: true });
+  assert.ok((await ler()).respostas[um.id]);
+  assert.equal((await pedir('GET', '/api/estado')).json.historico.length, 2);
+}));

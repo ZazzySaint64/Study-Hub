@@ -1,15 +1,9 @@
 import { EXERCICIOS } from './blocos.js';
 import { importarCurso, juntarPartes, pedidoDeCorrecao } from './formato.js';
 import * as dados from './armazenamento.js';
+import { telaAula } from './aula.js';
+import { avisar, barra, botao, confirmar, contar, copiar, el, icone, protegido } from './ui.js';
 
-const ICONES = {
-  voltar: '<path d="M20 12H4M10 6l-6 6 6 6"/>',
-  aulas: '<path d="M12 6c-2-2-5-2-9-2v14c4 0 7 0 9 2 2-2 5-2 9-2V4c-4 0-7 0-9 2zM12 6v14"/>',
-  importar: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>',
-  historico: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
-  manual: '<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>',
-  curso: '<path d="m2 9 10-5 10 5-10 5zM6 11.5V17c3 2.5 9 2.5 12 0v-5.5M22 9v6"/>',
-};
 const CORES = ['--verde', '--creme', '--roxo', '--limao', '--rosa', '--amarelo'];
 
 const tela = document.getElementById('tela');
@@ -17,28 +11,11 @@ let estado;
 let filtro = 'restantes';
 let importacao = { texto: '', resultado: null };
 
-// Cria elementos sem HTML: um texto vindo de um curso nunca vira código da página.
-function el(marca, atributos = {}, ...filhos) {
-  const e = document.createElement(marca);
-  for (const [nome, valor] of Object.entries(atributos)) {
-    if (nome === 'cor') e.style.setProperty('--cor', `var(${valor})`);
-    else if (nome.startsWith('on')) e.addEventListener(nome.slice(2), valor);
-    else if (nome in e && nome !== 'list') e[nome] = valor;
-    else e.setAttribute(nome, valor);
-  }
-  e.append(...filhos.flat(Infinity).filter(f => f != null && f !== false));
-  return e;
-}
-function icone(nome) {
-  const e = el('span', { ariaHidden: 'true' });
-  e.innerHTML = `<svg viewBox="0 0 24 24">${ICONES[nome]}</svg>`;
-  return e;
-}
-const botao = (texto, onclick, classe = '') => el('button', { type: 'button', className: `caixa botao ${classe}`, onclick }, texto);
-const contar = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const ir = destino => { location.hash = destino; };
 
-const aulasDe = curso => curso.modulos.flatMap(m => m.aulas.map(a => ({ ...a, modulo: m.titulo, curso })));
+const aulasDe = curso => curso.modulos.flatMap(m => m.aulas.map(a => ({ ...a, modulo: m.titulo, curso })))
+  .map((a, numero) => ({ ...a, numero }));
+const abrir = aula => ir(`aula/${aula.curso.id}/${aula.numero}`);
 const restantes = aulas => aulas.filter(a => !a.estudada).length;
 
 // ---------- telas ----------
@@ -46,13 +23,17 @@ const restantes = aulas => aulas.filter(a => !a.estudada).length;
 const TELAS = {
   '': inicio, aulas: () => aulas(), curso: id => aulas(estado.cursos.find(c => c.id === id)),
   importar: telaImportar, historico, manual,
+  aula: async (id, numero) => telaAula(await dados.abrirAula(id, numero)),
 };
+let ultimoPedido = 0;
 
 async function mostrar({ manterPosicao = false } = {}) {
+  const pedido = ++ultimoPedido;
   try {
     estado = await dados.lerEstado();
-    const [nome, id] = location.hash.slice(1).split('/');
-    const conteudo = await (TELAS[nome] ?? inicio)(id && decodeURIComponent(id));
+    const [nome, id, resto] = location.hash.slice(1).split('/');
+    const conteudo = await (TELAS[nome] ?? inicio)(id && decodeURIComponent(id), resto);
+    if (pedido !== ultimoPedido) return; // a pessoa já foi para outra tela
     const posicao = scrollY;
     tela.replaceChildren(...[conteudo].flat(Infinity).filter(Boolean));
     scrollTo(0, manterPosicao ? posicao : 0);
@@ -75,14 +56,18 @@ function pasta({ nome, detalhe, figura, cor, progresso, onclick }) {
     el('p', { className: 'suave' }, detalhe),
     progresso !== undefined && barra(progresso));
 }
-function barra(parte) {
-  const cheia = el('i');
-  cheia.style.width = `${parte * 100}%`;
-  return el('div', { className: 'barra' }, cheia);
+// Próxima aula do curso: a primeira ainda não estudada.
+function botaoContinuar(curso, nome) {
+  const lista = aulasDe(curso);
+  const proxima = lista.find(a => !a.estudada);
+  const comecou = lista.some(a => a.aberta || a.estudada);
+  return proxima && botao(`${comecou ? 'Continuar' : 'Começar'} ${nome}`, () => abrir(proxima), 'principal');
 }
 
 function inicio() {
   const todas = estado.cursos.flatMap(aulasDe);
+  const recente = todas.filter(a => a.aberta).sort((a, b) => b.aberta.localeCompare(a.aberta))[0]?.curso;
+  const continuar = recente && botaoContinuar(recente, recente.titulo);
   const faltam = restantes(todas);
   const ultimo = estado.historico[0];
   return [
@@ -96,6 +81,7 @@ function inicio() {
       pasta({ nome: 'Importar aulas', figura: 'importar', cor: '--amarelo', detalhe: 'Traga o curso que a IA criou', onclick: () => ir('importar') }),
       pasta({ nome: 'Histórico', figura: 'historico', cor: '--roxo', detalhe: ultimo ? `Último registro: ${dia(ultimo.quando).toLowerCase()}` : 'Ainda vazio', onclick: () => ir('historico') }),
       pasta({ nome: 'Exportar manual', figura: 'manual', cor: '--rosa', detalhe: 'Ensina a IA a criar cursos', onclick: () => ir('manual') })),
+    continuar && el('div', { className: 'botoes' }, continuar),
     el('h2', {}, 'Meus cursos'),
     estado.cursos.length
       ? el('div', { className: 'pastas' }, estado.cursos.map((c, i) => {
@@ -124,6 +110,7 @@ function aulas(curso) {
   return [
     topo(), titulo(curso ? curso.titulo : 'Aulas restantes'),
     curso && el('p', { className: 'texto' }, curso.descricao),
+    curso && faltam > 0 && el('div', { className: 'botoes' }, botaoContinuar(curso, 'curso')),
     !todas.length
       ? [el('p', { className: 'texto' }, 'Você ainda não tem cursos.'), el('div', { className: 'botoes' }, botao('Importar aulas', () => ir('importar'), 'principal'))]
       : [
@@ -151,8 +138,10 @@ function linhaDaAula(aula) {
     await dados.marcarAula(aula.curso.id, aula.modulo, aula.titulo, estudada);
     await mostrar({ manterPosicao: true });
   };
+  const acao = aula.estudada ? 'Rever' : aula.aberta ? 'Continuar' : 'Começar';
   return el('li', { className: `caixa aula ${aula.estudada ? 'feita' : ''}` },
     el('div', {}, el('strong', {}, aula.titulo), el('span', { className: 'suave' }, contar(aula.etapas, 'etapa', 'etapas'))),
+    el('button', { type: 'button', className: `caixa botao ${aula.estudada ? '' : 'principal'}`, ariaLabel: `${acao}: ${aula.titulo}`, onclick: () => abrir(aula) }, acao),
     el('button', { type: 'button', className: 'caixa botao', ariaLabel: `${aula.estudada ? 'Desmarcar' : 'Marcar como estudada'}: ${aula.titulo}`,
       onclick: protegido(async () => {
         await marcar(!aula.estudada);
@@ -268,36 +257,6 @@ async function manual() {
     passosDoManual(),
     el('details', {}, el('summary', {}, 'Ler o manual'), el('pre', { tabIndex: 0 }, texto)),
   ];
-}
-
-// ---------- avisos ----------
-
-let sumir;
-function avisar(texto, acao) {
-  const aviso = document.getElementById('aviso');
-  aviso.replaceChildren(texto, ...(acao ? [el('button', { type: 'button', onclick: protegido(async () => { aviso.hidden = true; await acao.fazer(); }) }, acao.texto)] : []));
-  aviso.hidden = false;
-  clearTimeout(sumir);
-  sumir = setTimeout(() => { aviso.hidden = true; }, 7000);
-}
-const protegido = fazer => async () => {
-  try { await fazer(); } catch (e) { avisar(e.message); }
-};
-async function copiar(texto, aviso) {
-  try {
-    await navigator.clipboard.writeText(texto);
-    avisar(aviso);
-  } catch {
-    avisar('Não consegui copiar. Clique na janela e tente de novo.');
-  }
-}
-function confirmar({ titulo: nome, texto, acao, fazer }) {
-  const dialogo = document.getElementById('dialogo');
-  dialogo.replaceChildren(el('h2', { id: 'dialogo-titulo' }, nome), el('p', {}, texto),
-    el('div', { className: 'botoes' },
-      botao('Cancelar', () => dialogo.close()),
-      botao(acao, protegido(async () => { dialogo.close(); await fazer(); }), 'perigo')));
-  dialogo.showModal();
 }
 
 // ---------- início ----------

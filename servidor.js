@@ -19,7 +19,7 @@ const TIPOS = {
 /** aoMudarJanelas recebe quantas janelas do hub estão abertas. */
 export function criarServidor(pasta = RAIZ, aoMudarJanelas = () => {}) {
   const dados = abrirDados(pasta);
-  const acoes = { '/api/importar': dados.importar, '/api/aula': dados.marcar, '/api/excluir': dados.excluir };
+  const acoes = { '/api/importar': dados.importar, '/api/aula': dados.marcar, '/api/etapa': dados.irParaEtapa, '/api/resposta': dados.responder, '/api/excluir': dados.excluir };
   let janelas = 0;
 
   return createServer(async (pedido, resposta) => {
@@ -39,7 +39,7 @@ export function criarServidor(pasta = RAIZ, aoMudarJanelas = () => {}) {
       const origem = pedido.headers.origin;
       if (!hosts.includes(pedido.headers.host) || (origem && !hosts.some(h => origem === `http://${h}`)))
         throw new Falha(403, { mensagem: 'Pedido recusado.' });
-      const caminho = pedido.url.split('?')[0];
+      const [caminho, busca] = pedido.url.split('?');
 
       if (pedido.method === 'POST' && Object.hasOwn(acoes, caminho)) {
         if (!pedido.headers['content-type']?.startsWith('application/json'))
@@ -48,6 +48,10 @@ export function criarServidor(pasta = RAIZ, aoMudarJanelas = () => {}) {
       }
       if (pedido.method !== 'GET') throw new Falha(405, { mensagem: 'Pedido desconhecido.' });
       if (caminho === '/api/estado') return responder(200, dados.estado());
+      if (caminho === '/api/aula') {
+        const p = new URLSearchParams(busca);
+        return responder(200, dados.abrirAula(p.get('curso'), p.get('numero') ?? ''));
+      }
       if (caminho === '/api/ola') return responder(200, { hub: 'hub-estudos', pasta });
       if (caminho === '/api/janela') {
         // Fica aberto enquanto a janela existir. É assim que o hub sabe quando encerrar.

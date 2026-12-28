@@ -3,10 +3,12 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { semAcento } from './web/blocos.js';
+import { EXERCICIOS, semAcento } from './web/blocos.js';
 import { importarCurso } from './web/formato.js';
 
 const LIMITE_HISTORICO = 500;
+const LIMITE_RESPOSTA = 50_000;
+const RESULTADOS = ['certo', 'parcial', 'errado'];
 
 export class Falha extends Error {
   constructor(status, corpo) {
@@ -26,17 +28,19 @@ export function abrirDados(pasta) {
     if (texto !== null) {
       try {
         const p = JSON.parse(texto);
-        return { historico: p.historico ?? [], estudadas: p.estudadas ?? {} };
+        return { historico: p.historico ?? [], estudadas: p.estudadas ?? {}, aulas: p.aulas ?? {} };
       } catch {
         renameSync(arquivoProgresso, join(raiz, `progresso-danificado-${Date.now()}.json`));
       }
     }
-    return { historico: [], estudadas: {} };
+    return { historico: [], estudadas: {}, aulas: {} };
   }
 
   function gravarProgresso(progresso, acontecimento) {
-    progresso.historico.push({ quando: new Date().toISOString(), texto: acontecimento });
-    progresso.historico = progresso.historico.slice(-LIMITE_HISTORICO);
+    if (acontecimento) {
+      progresso.historico.push({ quando: new Date().toISOString(), texto: acontecimento });
+      progresso.historico = progresso.historico.slice(-LIMITE_HISTORICO);
+    }
     gravar(arquivoProgresso, JSON.stringify(progresso, null, 2));
   }
 
@@ -57,9 +61,26 @@ export function abrirDados(pasta) {
     return curso;
   }
 
+  function acharAula({ curso: id, modulo, aula: titulo }) {
+    const curso = acharCurso(id);
+    const aula = curso.modulos.find(m => m.titulo === modulo)?.aulas.find(a => a.titulo === titulo);
+    if (!aula) throw new Falha(404, { mensagem: 'Esta aula não existe mais.' });
+    return { curso, aula };
+  }
+
+  // Muda o andamento de uma aula: etapa em que parou e respostas dos exercícios.
+  function gravarAndamento({ curso, modulo, aula }, mudar) {
+    const progresso = lerProgresso();
+    const andamento = (progresso.aulas[curso] ??= {})[chave(modulo, aula)] ??= { etapa: 0, respostas: {} };
+    mudar(andamento);
+    andamento.quando = new Date().toISOString();
+    gravarProgresso(progresso);
+    return {};
+  }
+
   return {
     estado() {
-      const { historico, estudadas } = lerProgresso();
+      const { historico, estudadas, aulas } = lerProgresso();
       const { cursos, ilegiveis } = lerCursos();
       return {
         cursos: cursos.map(c => ({
@@ -69,6 +90,7 @@ export function abrirDados(pasta) {
             aulas: m.aulas.map(a => ({
               titulo: a.titulo, etapas: a.etapas.length,
               estudada: Boolean(estudadas[c.id]?.includes(chave(m.titulo, a.titulo))),
+              aberta: aulas[c.id]?.[chave(m.titulo, a.titulo)]?.quando ?? null,
             })),
           })),
         })),
@@ -91,14 +113,47 @@ export function abrirDados(pasta) {
     },
 
     marcar({ curso: id, modulo, aula, estudada }) {
-      const curso = acharCurso(id);
-      if (!curso.modulos.some(m => m.titulo === modulo && m.aulas.some(a => a.titulo === aula)))
-        throw new Falha(404, { mensagem: 'Esta aula não existe mais.' });
+      const { curso } = acharAula({ curso: id, modulo, aula });
       const progresso = lerProgresso();
       const outras = (progresso.estudadas[id] ?? []).filter(k => k !== chave(modulo, aula));
       progresso.estudadas[id] = estudada ? [...outras, chave(modulo, aula)] : outras;
       gravarProgresso(progresso, `${estudada ? 'Estudou' : 'Desmarcou'} "${aula}", de ${curso.titulo}`);
       return {};
+    },
+
+    /** numero é a posição da aula no curso, começando em 0. */
+    abrirAula(id, numero) {
+      const curso = acharCurso(id);
+      const aulas = curso.modulos.flatMap(m => m.aulas.map(a => ({ modulo: m.titulo, ...a })));
+      const aula = /^\d+$/.test(numero) && aulas[numero];
+      if (!aula) throw new Falha(404, { mensagem: 'Esta aula não existe mais.' });
+      const { etapa = 0, respostas = {} } = lerProgresso().aulas[id]?.[chave(aula.modulo, aula.titulo)] ?? {};
+      return {
+        curso: { id, titulo: curso.titulo }, numero: Number(numero), total: aulas.length,
+        proxima: aulas[Number(numero) + 1]?.titulo ?? null,
+        modulo: aula.modulo, titulo: aula.titulo,
+        etapas: aula.etapas.map(e => ({ blocos: e.blocos.map(b => (EXERCICIOS.includes(b.tipo) ? { ...b, id: idExercicio(b) } : b)) })),
+        etapa: Math.min(etapa, aula.etapas.length - 1), respostas,
+      };
+    },
+
+    irParaEtapa({ etapa, ...onde }) {
+      const { aula } = acharAula(onde);
+      if (!Number.isInteger(etapa) || etapa < 0 || etapa >= aula.etapas.length) throw new Falha(400, { mensagem: 'Etapa inválida.' });
+      return gravarAndamento(onde, andamento => { andamento.etapa = etapa; });
+    },
+
+    responder({ exercicio, resposta, resultado, ...onde }) {
+      if (!RESULTADOS.includes(resultado) || resposta === undefined) throw new Falha(400, { mensagem: 'Resposta inválida.' });
+      if (JSON.stringify(resposta).length > LIMITE_RESPOSTA) throw new Falha(413, { mensagem: 'A resposta é longa demais.' });
+      const { aula } = acharAula(onde);
+      if (!aula.etapas.some(e => e.blocos.some(b => EXERCICIOS.includes(b.tipo) && idExercicio(b) === exercicio)))
+        throw new Falha(404, { mensagem: 'Este exercício não existe mais.' });
+      return gravarAndamento(onde, ({ respostas }) => {
+        // Só a primeira tentativa decide se a pergunta vai para a revisão.
+        const revisar = respostas[exercicio]?.revisar ?? resultado !== 'certo';
+        respostas[exercicio] = { resposta, resultado, revisar };
+      });
     },
 
     // O progresso fica guardado: se o curso for importado de novo, ele volta.
@@ -114,6 +169,11 @@ export function abrirDados(pasta) {
 }
 
 const chave = (modulo, aula) => `${modulo} > ${aula}`;
+
+// Exercícios iguais têm o mesmo código, mesmo se mudarem de linha no documento.
+function idExercicio({ linha, ...conteudo }) {
+  return createHash('sha256').update(JSON.stringify(conteudo)).digest('hex').slice(0, 16);
+}
 
 // O código no final evita nomes vazios, repetidos ou reservados pelo Windows.
 export function criarId(titulo) {

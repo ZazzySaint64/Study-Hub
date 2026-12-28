@@ -18,6 +18,9 @@ async function pedir(caminho, corpo) {
 export const lerEstado = () => pedir('/api/estado');
 export const importar = (texto, substituir) => pedir('/api/importar', { texto, substituir });
 export const marcarAula = (curso, modulo, aula, estudada) => pedir('/api/aula', { curso, modulo, aula, estudada });
+export const abrirAula = (curso, numero) => pedir(`/api/aula?${new URLSearchParams({ curso, numero })}`);
+export const irParaEtapa = (onde, etapa) => pedir('/api/etapa', { ...onde, etapa });
+export const responder = (onde, exercicio, resposta, resultado) => pedir('/api/resposta', { ...onde, exercicio, resposta, resultado });
 export const excluirCurso = curso => pedir('/api/excluir', { curso });
 export const lerTexto = async caminho => (await fetch(caminho)).text();
 
