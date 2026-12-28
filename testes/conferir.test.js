@@ -49,7 +49,7 @@ test('curso cortado orienta a pedir a continuação', () =>
   }));
 
 test('problemas de arquivo são explicados em português', () => {
-  for (const [args, trecho] of [[[], 'Arraste'], [[''], 'Arraste'], [['nao-existe.md'], 'Não encontrei'], [[tmpdir()], 'pasta']]) {
+  for (const [args, trecho] of [[[], 'Informe'], [[''], 'Informe'], [['nao-existe.md'], 'Não encontrei'], [[tmpdir()], 'pasta']]) {
     const { saida, codigo } = conferir(...args);
     assert.equal(codigo, 1);
     assert.ok(saida.includes(trecho), saida);

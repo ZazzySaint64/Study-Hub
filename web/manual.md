@@ -28,7 +28,7 @@ O texto aceita Markdown: negrito, listas, tabelas, `código` e trechos de códig
 
 ## 3. Blocos
 
-Um bloco começa com `::: tipo` e termina com `:::` em uma linha própria. Não coloque um bloco dentro de outro. Use só os tipos abaixo.
+Um bloco começa com `::: tipo` e termina com `:::` em uma linha própria. Cada opção, explicação, passo e item também fica na sua própria linha. Não coloque um bloco dentro de outro. Use só os tipos abaixo.
 
 ### Para ensinar
 
@@ -155,6 +155,8 @@ Verso: Todas as células de A1 até A3.
 
 Entregue um arquivo `.md` para baixar. Se não puder criar arquivos, coloque o documento inteiro em um único bloco de código cercado por **quatro** crases. Sem isso, o chat esconde as marcações e o hub não consegue ler.
 
+Ao criar o arquivo, **grave o texto literalmente**, como texto puro em UTF-8. Não use Pandoc, pypandoc nem outro conversor: eles juntam linhas e trocam `[x]` por `\[x\]`, o que quebra o documento. Não limite a largura das linhas e não reordene o cabeçalho.
+
 Escreva o curso completo. Não resuma partes nem use "..." ou "continua" no lugar do conteúdo.
 
 ### Se não couber em uma resposta
@@ -171,5 +173,6 @@ Escreva o curso completo. Não resuma partes nem use "..." ou "continua" no luga
 - Todo bloco e todo trecho de código foram fechados.
 - Cada quiz e cada vf têm exatamente uma opção `[x]` e uma explicação em todas as opções.
 - A última linha é `::: fim`.
+- Se você criou um arquivo, abra-o e veja se ele está igual ao que você escreveu, com `[x]` e `>` no começo das linhas.
 
 Se meu pedido de curso ainda não apareceu nesta conversa, responda apenas perguntando o que quero estudar.

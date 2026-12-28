@@ -156,3 +156,10 @@ test('corte em qualquer caractere é recuperado sem perda', () => {
     assert.equal(obtido, esperado, `corte depois de: ${JSON.stringify(inteiro.slice(0, corte).slice(-25))}`);
   }
 });
+
+test('documento passado por um conversor gera um erro só', () => {
+  const r = importarCurso(doc(AULA + '::: termo API Interface entre\nsistemas. :::\n\n::: quiz\nP? \\[ \\] a \\> não \\[x\\]\nb \\> sim\n:::'));
+  assert.equal(r.erros.length, 1);
+  assert.match(r.erros[0].problema, /conversor/);
+  assert.equal(r.erros[0].linha, 13);
+});

@@ -1,16 +1,19 @@
-// Confere um curso pelo terminal. No Windows, arraste o arquivo para o conferir.bat.
+// Confere um curso e mostra o resultado no terminal: node conferir.js curso.md
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { EXERCICIOS } from './web/blocos.js';
 import { importarCurso, pedidoDeCorrecao } from './web/formato.js';
 
-process.exitCode = conferir(process.argv[2]);
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href)
+  process.exitCode = conferir(process.argv[2]).curso ? 0 : 1;
 
-function conferir(arquivo) {
+/** Devolve o resultado de importarCurso, ou {} se o arquivo não abriu. */
+export function conferir(arquivo) {
   if (!arquivo) {
-    console.log('Arraste o arquivo .md do curso para cima do conferir.bat.');
-    return 1;
+    console.log('Informe o arquivo .md do curso.');
+    return {};
   }
 
   let texto;
@@ -18,15 +21,16 @@ function conferir(arquivo) {
     texto = readFileSync(arquivo, 'utf8');
   } catch (e) {
     if (e.code === 'ENOENT') console.log(`Não encontrei o arquivo: ${arquivo}`);
-    else if (e.code === 'EISDIR') console.log('Isto é uma pasta. Arraste só o arquivo .md do curso.');
+    else if (e.code === 'EISDIR') console.log('Isto é uma pasta. Escolha o arquivo .md do curso.');
     else console.log(`Não consegui abrir o arquivo (${e.code}). Veja se ele está aberto em outro programa.`);
-    return 1;
+    return {};
   }
 
-  const { curso, erros, cortado } = importarCurso(texto);
+  const resultado = importarCurso(texto);
+  const { curso, erros, cortado } = resultado;
   if (curso) {
     mostrarResumo(curso);
-    return 0;
+    return resultado;
   }
 
   console.log(`O curso ainda não pode ser importado: ${contar(erros.length, 'problema', 'problemas')}.\n`);
@@ -38,7 +42,7 @@ function conferir(arquivo) {
   if (cortado) {
     console.log('Se a IA parou no meio, escreva para ela:');
     console.log('"Continue o curso, recomeçando pelo título da aula interrompida."');
-    return 1;
+    return resultado;
   }
 
   const correcao = join(dirname(resolve(arquivo)), `${basename(arquivo, extname(arquivo))}-correcao.txt`);
@@ -48,7 +52,7 @@ function conferir(arquivo) {
   } catch {
     console.log(`Não consegui gravar o arquivo de correção. Copie o texto abaixo para a IA:\n\n${pedidoDeCorrecao(erros)}`);
   }
-  return 1;
+  return resultado;
 }
 
 function mostrarResumo(curso) {

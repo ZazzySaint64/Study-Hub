@@ -1,0 +1,10 @@
+O Hub de Estudos encontrou 1 problema no curso que você escreveu:
+
+1. Linha 52: O documento passou por um conversor de texto, como o Pandoc, que juntou linhas e estragou as marcações.
+   Como corrigir: Grave o arquivo de novo como texto puro, sem conversor: uma marcação por linha e sem barra invertida antes de [ ], ] ou >.
+
+Corrija e me devolva o documento completo, do cabeçalho até a linha "::: fim".
+- Mude só o necessário para resolver os problemas acima.
+- Mantenha o mesmo formato e o restante do conteúdo.
+- Entregue um arquivo .md ou, se não for possível, um único bloco de código cercado por quatro crases.
+- Se você não tiver o documento nesta conversa, me peça para enviá-lo.

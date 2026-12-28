@@ -13,6 +13,10 @@ const ABRE_BLOCO = /^\s*:::\s*([\p{L}-]+)\s*(.*?)\s*$/u;
 const FECHA_BLOCO = /^\s*:::\s*$/;
 const TITULO = /^(#{1,2})\s+(.+?)\s*#*\s*$/;
 
+// Sinais de que um conversor (o ChatGPT costuma usar o Pandoc) reescreveu o arquivo.
+const OPCAO_ESCAPADA = /\\\[\s*[xX]?\s*\\\]/;
+const MAIOR_ESCAPADO = /\\>/;
+
 const nomeDoCampo = linha => semAcento(linha?.match(CAMPO)?.[1] ?? '');
 
 const separarLinhas = texto => texto.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
@@ -77,6 +81,14 @@ export function importarCurso(texto) {
   }
 
   const linhas = separarLinhas(texto);
+  if (OPCAO_ESCAPADA.test(texto) && MAIOR_ESCAPADO.test(texto)) {
+    // As linhas foram juntadas: apontar cada bloco quebrado só esconderia a causa.
+    erro(linhas.findIndex(l => OPCAO_ESCAPADA.test(l) || MAIOR_ESCAPADO.test(l)) + 1,
+      'O documento passou por um conversor de texto, como o Pandoc, que juntou linhas e estragou as marcações.',
+      'Grave o arquivo de novo como texto puro, sem conversor: uma marcação por linha e sem barra invertida antes de [ ], ] ou >.');
+    return resultado(null);
+  }
+
   const inicio = acharInicio(linhas);
   if (inicio < 0) {
     erro(1, 'Não encontrei o cabeçalho do curso.',

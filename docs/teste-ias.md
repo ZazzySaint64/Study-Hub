@@ -17,7 +17,7 @@ Repita com cada IA, sempre em uma **conversa nova**.
    - Se ela criou um arquivo, baixe e renomeie.
    - Se respondeu em um bloco de código, use o botão de copiar do bloco, cole no Bloco de Notas e salve. No campo "Tipo", escolha "Todos os arquivos".
    - Não corrija nada à mão: os erros também são resultado.
-4. Arraste o arquivo para o `conferir.bat`.
+4. Abra o `menu.bat` com dois cliques e escolha a opção 1.
    - **"Tudo certo!":** terminou.
    - **Tem problemas:** cole o conteúdo do `-correcao.txt` na mesma conversa e salve a nova resposta como `chatgpt-2.md`.
    - **Foi cortado:** peça a continuação e salve a resposta como `chatgpt-parte2.md`.
@@ -25,17 +25,25 @@ Repita com cada IA, sempre em uma **conversa nova**.
 
 O pedido e o manual são iguais nas duas IAs para a comparação ser justa.
 
-## Resultados
+## Resultados da rodada 1, em 28/12/2026
 
-| | IA 1 | IA 2 |
+| | ChatGPT | Gemini |
 |---|---|---|
-| Nome e modelo | | |
-| Data | | |
-| Entregou arquivo ou bloco de código | | |
-| Problemas na 1ª tentativa | | |
-| Problemas após a correção | | |
-| Foi cortado? | | |
-| Opinião do Eric sobre a aula | | |
-| Passou? | | |
+| Modelo | não informado | não informado |
+| Assunto pedido | APIs com Python | Python intermediário |
+| Problemas na 1ª tentativa | 48 mensagens, uma só causa | nenhum |
+| Problemas após a correção | ainda não testado | não precisou |
+| Foi cortado? | não | não |
+| Opinião do Eric sobre a aula | pendente | pendente |
+| Passou? | **pendente** | **sim** |
 
-**Conclusão:** aguardando o teste.
+Os assuntos foram diferentes entre si e do pedido combinado. Isso não invalida o resultado do formato, mas impede comparar a qualidade das duas IAs.
+
+**Causa no ChatGPT:** o arquivo tem marcas típicas do conversor Pandoc: linhas quebradas em 72 colunas, cabeçalho em ordem alfabética e `[x]` trocado por `\[x\]`. O curso pode ter sido escrito certo e estragado ao gerar o arquivo.
+
+**Mudanças feitas:**
+
+- O manual agora proíbe conversores e pede para conferir o arquivo criado.
+- O conferidor reconhece esse caso e mostra um erro com a causa, em vez de 48.
+
+**Conclusão:** falta repetir o ChatGPT em uma conversa nova, com o manual atualizado.
