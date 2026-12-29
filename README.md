@@ -76,3 +76,7 @@ O hub foi feito e testado no Windows. No Linux e no macOS, `node servidor.js` te
 | `programa/` | Código do `HubDeEstudos.exe` |
 | `testes/` | Testes automáticos |
 | `docs/` | Desenho do projeto e decisões |
+
+## Licença
+
+[MIT](LICENSE). Você pode usar, modificar e distribuir o projeto, inclusive comercialmente, desde que mantenha o aviso de autoria e a licença.
